@@ -1,0 +1,23 @@
+services:
+  monitor:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${MONITOR_PORT:-8080}:8080"
+    volumes:
+      - type: bind
+        source: ${MONITOR_CONFIG:-./config.json}
+        target: /config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

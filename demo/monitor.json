@@ -1,0 +1,9 @@
+{
+  "go2rtc": "http://127.0.0.1:11984",
+  "cameras": [
+    {"name": "Вход", "stream": "entrance"},
+    {"name": "Двор", "stream": "yard"},
+    {"name": "Гараж", "stream": "garage"},
+    {"name": "Ворота", "stream": "gate"}
+  ]
+}

@@ -1,0 +1,7 @@
+config.json
+.check/
+camera-monitor
+camera-monitor.exe
+*.test
+*.out
+.env

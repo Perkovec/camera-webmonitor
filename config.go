@@ -1,0 +1,75 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+)
+
+type config struct {
+	Listen  string   `json:"listen"`
+	Go2RTC  string   `json:"go2rtc"`
+	Mode    string   `json:"mode"`
+	Cameras []camera `json:"cameras"`
+}
+
+type camera struct {
+	Name   string `json:"name"`
+	Stream string `json:"stream"`
+}
+
+func loadConfig(path string) (config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return config{}, err
+	}
+	cfg := config{Listen: ":8080", Mode: "auto"}
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		return config{}, fmt.Errorf("decode config: %w", err)
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return config{}, errors.New("unexpected data after configuration")
+	}
+	if cfg.Listen == "" || len(cfg.Cameras) == 0 {
+		return config{}, errors.New("listen and at least one camera required")
+	}
+	switch cfg.Mode {
+	case "auto", "mp4", "mse":
+	default:
+		return config{}, errors.New("mode must be auto, mse or mp4")
+	}
+	u, err := url.Parse(cfg.Go2RTC)
+	if err != nil || u.Hostname() == "" {
+		return config{}, errors.New("invalid go2rtc base URL")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return config{}, errors.New("expected http or https go2rtc base URL")
+	}
+	if u.User != nil || strings.ContainsAny(cfg.Go2RTC, "?#\\") {
+		return config{}, errors.New("go2rtc URL cannot include credentials, query, backslash or fragment")
+	}
+	cfg.Go2RTC = strings.TrimRight(cfg.Go2RTC, "/") + "/"
+	for i, c := range cfg.Cameras {
+		if err := c.validate(); err != nil {
+			return config{}, fmt.Errorf("camera %d: %w", i+1, err)
+		}
+	}
+	return cfg, nil
+}
+
+func (c camera) validate() error {
+	if strings.TrimSpace(c.Name) == "" {
+		return errors.New("name is required")
+	}
+	if strings.TrimSpace(c.Stream) == "" || strings.ContainsAny(c.Stream, ":?#@") {
+		return errors.New("stream must be a go2rtc stream name, not a URL")
+	}
+	return nil
+}

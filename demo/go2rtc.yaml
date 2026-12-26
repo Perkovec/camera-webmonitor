@@ -1,0 +1,5 @@
+streams:
+  entrance: "exec:ffmpeg -re -f lavfi -i testsrc2=size=640x360:rate=12 -c:v libx264 -preset ultrafast -tune zerolatency -g 12 -f rtsp -rtsp_transport tcp {output}"
+  yard: "exec:ffmpeg -re -f lavfi -i testsrc=size=640x360:rate=12 -pix_fmt yuv420p -c:v libx264 -preset ultrafast -tune zerolatency -g 12 -f rtsp -rtsp_transport tcp {output}"
+  garage: "exec:ffmpeg -re -f lavfi -i testsrc2=size=640x360:rate=12 -vf hue=h=90 -c:v libx264 -preset ultrafast -tune zerolatency -g 12 -f rtsp -rtsp_transport tcp {output}"
+  gate: "exec:ffmpeg -re -f lavfi -i testsrc2=size=640x360:rate=12 -vf hue=s=0 -c:v libx264 -preset ultrafast -tune zerolatency -g 12 -f rtsp -rtsp_transport tcp {output}"
