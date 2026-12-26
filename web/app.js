@@ -116,11 +116,52 @@ function openMSE(video, url, fail) {
   };
 }
 
+// The server sends an ICE-lite offer for the camera's native video codec.
+// Only SDP travels over this socket. The browser initiates the UDP checks.
+function openWebRTC(video, path, fail, unsupported) {
+  const url = new URL(path, location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const pc = new RTCPeerConnection({iceServers: []});
+  const socket = new WebSocket(url);
+  let closed = false;
+  pc.ontrack = event => {
+    if (closed) return;
+    video.srcObject = new MediaStream([event.track]);
+    video.play().catch(fail);
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') fail();
+  };
+  socket.onerror = socket.onclose = fail;
+  socket.onmessage = async event => {
+    try {
+      const offer = JSON.parse(event.data);
+      if (offer.error) return fail();
+      const codec = offer.sdp.includes('H265/90000') ? 'H.265' : 'H.264';
+      await pc.setRemoteDescription(offer);
+      const answer = await pc.createAnswer();
+      if (closed) return;
+      if (/^m=video 0 /m.test(answer.sdp) || !answer.sdp.includes('a=recvonly')) {
+        return unsupported('Браузер не поддерживает ' + codec + ' в WebRTC');
+      }
+      await pc.setLocalDescription(answer);
+      if (!closed) socket.send(JSON.stringify(answer));
+    } catch { fail(); }
+  };
+  return () => {
+    closed = true;
+    socket.onclose = socket.onerror = socket.onmessage = null;
+    socket.close();
+    pc.close();
+    video.srcObject = null;
+  };
+}
+
 function playCamera(tile, camera, config) {
-  const base = new URL(config.go2rtc);
+  const base = camera.webrtc ? null : new URL(config.go2rtc);
   const video = tile.querySelector('video');
   const auto = config.mode === 'auto';
-  let mse = auto ? base.origin === location.origin && !!window.MediaSource : config.mode === 'mse';
+  let mse = !camera.webrtc && (auto ? base.origin === location.origin && !!window.MediaSource : config.mode === 'mse');
   let delay = 1000;
   function connect() {
     let dispose;
@@ -137,7 +178,7 @@ function playCamera(tile, camera, config) {
         retry();
       }
     }, 1000);
-    function retry() {
+    function stop() {
       if (stopped) return;
       stopped = true;
       clearInterval(watchdog);
@@ -145,6 +186,14 @@ function playCamera(tile, camera, config) {
       if (dispose) dispose();
       video.removeAttribute('src');
       video.load();
+    }
+    function unsupported(text) {
+      stop();
+      updateStatus(tile, 'offline', text);
+    }
+    function retry() {
+      if (stopped) return;
+      stop();
       if (auto && mse) {
         updateStatus(tile, 'loading', 'Переподключение…');
         mse = false;
@@ -155,13 +204,18 @@ function playCamera(tile, camera, config) {
       setTimeout(connect, delay);
       delay = Math.min(delay * 2, 15000);
     }
-    const url = new URL(mse ? 'api/ws' : 'api/stream.mp4', base);
-    url.searchParams.set('src', camera.stream);
-    // Keep an unlimited MP4 response even with a kiosk-specific User-Agent.
-    if (!mse) url.searchParams.set('duration', '0');
     video.muted = true;
     video.onerror = retry;
     try {
+      if (camera.webrtc) {
+        if (!window.RTCPeerConnection) return unsupported('Браузер не поддерживает WebRTC');
+        dispose = openWebRTC(video, camera.webrtc, retry, unsupported);
+        return;
+      }
+      const url = new URL(mse ? 'api/ws' : 'api/stream.mp4', base);
+      url.searchParams.set('src', camera.stream);
+      // Keep an unlimited MP4 response even with a kiosk-specific User-Agent.
+      if (!mse) url.searchParams.set('duration', '0');
       if (location.protocol === 'https:' && url.protocol === 'http:') {
         clearInterval(watchdog);
         updateStatus(tile, 'offline', 'Нужен HTTPS для go2rtc');

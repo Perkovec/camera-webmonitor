@@ -26,6 +26,11 @@ func TestLoadConfig(t *testing.T) {
 		{"invalid scheme", strings.Replace(input, "http", "rtsp", 1), true},
 		{"missing name", strings.Replace(input, "Вход", " ", 1), true},
 		{"missing stream", strings.Replace(input, "front + side", "", 1), true},
+		{"wrong transport", `{"cameras":[{"name":"C","rtsp":"http://user:secret@camera"}]}`, true},
+		{"two sources", `{"cameras":[{"name":"C","stream":"c","rtsp":"rtsp://camera"}]}`, true},
+		{"missing server", `{"cameras":[{"name":"C","stream":"c"}]}`, true},
+		{"invalid IP", `{"webrtcIP":"0.0.0.0","cameras":[{"name":"C","rtsp":"rtsp://camera"}]}`, true},
+		{"invalid port", `{"webrtcPort":0,"cameras":[{"name":"C","rtsp":"rtsp://camera"}]}`, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
